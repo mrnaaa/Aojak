@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Aojak admin</title>
+<style>body{font:15px/1.5 system-ui;color:#17222b;max-width:1100px;margin:auto;padding:20px}input,select,button{font:inherit;padding:8px;margin:3px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:8px;text-align:left;vertical-align:top}.x{overflow-x:auto}[hidden]{display:none}</style>
+<h1>Aojak admin</h1><form id="login"><input id="em" type="email" placeholder="Email" required><input id="pw" type="password" placeholder="Password" required><button>Sign in</button></form><p id="msg" role="status"></p>
+<main id="app" hidden><button id="out">Sign out</button><p id="stats"></p><input id="q" placeholder="Search name, phone, reference"><select id="f"><option value="">All statuses</option></select>
+<div class="x"><table id="t"></table></div><h2>Packages</h2><p>Edit a field and it saves when you leave it.</p><div class="x"><table id="pk"></table></div><button id="add">Add package</button></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script><script>
+const $=i=>document.getElementById(i),say=t=>$("msg").textContent=t,esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+if(!CONFIG.url)say("Add your Supabase details to config.js first.");
+const db=supabase.createClient(CONFIG.url,CONFIG.key),S=["Pending","Confirmed","Completed","Cancelled"],F=["name","price","description","details","image","sort"];let rows=[];
+S.forEach(s=>$("f").add(new Option(s)));
+function draw(){const q=$("q").value.toLowerCase(),s=$("f").value;
+ $("stats").textContent=`Total ${rows.length} · `+S.map(x=>x+" "+rows.filter(r=>r.status==x).length).join(" · ");
+ $("t").innerHTML="<tr><th>Reference<th>Customer<th>Session<th>Notes<th>Status"+rows.filter(r=>(!s||r.status==s)&&[r.name,r.phone,r.ref].join(" ").toLowerCase().includes(q)).map(r=>`<tr><td>${esc(r.ref)}<br>${esc(r.created_at.slice(0,10))}<td>${esc(r.name)}<br>${esc(r.phone)}<br>${esc(r.email)}<td>${esc(r.service)}<br>${esc(r.date)} ${esc(r.time)}<br>${esc(r.location)}<td>${esc(r.message)}<br><small>WhatsApp: ${esc(r.wa_status)}</small><td><select data-id="${r.id}">${S.map(x=>`<option ${x==r.status?"selected":""}>${x}</option>`).join("")}</select>`).join("")}
+async function load(){const{data:{session}}=await db.auth.getSession();if(!session)return;
+ const{data:ok}=await db.rpc("is_admin");if(!ok){say("This account is not an administrator.");return db.auth.signOut()}
+ const b=await db.from("bookings").select("*").order("created_at",{ascending:false}),p=await db.from("packages").select("*").order("sort");
+ if(b.error||p.error)return say("Couldn’t load data. Try again.");
+ rows=b.data;$("app").hidden=false;$("login").hidden=true;draw();
+ $("pk").innerHTML="<tr>"+F.map(k=>"<th>"+k).join("")+p.data.map(r=>"<tr>"+F.map(k=>`<td><input data-p="${r.id}" data-k="${k}" value="${esc(r[k])}">`).join("")+`<td><button data-del="${r.id}">Delete</button>`).join("")}
+const done=({error})=>say(error?"Not saved: "+error.message:"Saved.");
+$("login").onsubmit=async e=>{e.preventDefault();const{error}=await db.auth.signInWithPassword({email:$("em").value,password:$("pw").value});error?say(error.message):load()};
+$("out").onclick=async()=>{await db.auth.signOut();location.reload()};$("q").oninput=$("f").onchange=draw;
+$("t").onchange=async e=>{const{id}=e.target.dataset,status=e.target.value,r=await db.from("bookings").update({status}).eq("id",id);done(r);if(!r.error)rows.find(x=>x.id==id).status=status;draw()};
+$("pk").onchange=async e=>{const{p,k}=e.target.dataset;done(await db.from("packages").update({[k]:e.target.value}).eq("id",p))};
+$("pk").onclick=async e=>{const i=e.target.dataset.del;if(i&&e.target.textContent=="Confirm delete"){done(await db.from("packages").delete().eq("id",i));load()}else if(i)e.target.textContent="Confirm delete"};
+$("add").onclick=async()=>{done(await db.from("packages").insert({name:"New package"}));load()};load();
+</script></html>
